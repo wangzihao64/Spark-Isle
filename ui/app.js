@@ -86,6 +86,12 @@
     setPerf(!!ev.payload);
   });
 
+  /* ---- Qoder 桌面端回复镜像：在 Agent App 里的对话，回复弹到岛上 ---- */
+  T.event.listen('session-reply', function (ev) {
+    var text = ev.payload && ev.payload.text;
+    if (text) Island.notify({ text: String(text), meta: '刚刚' });
+  });
+
   /* ---- 入场动画：窗口显示时从顶部缓缓弹出 ---- */
   T.event.listen('island-shown', function () {
     island.classList.remove('is-entering');

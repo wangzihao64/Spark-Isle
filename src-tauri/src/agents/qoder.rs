@@ -49,8 +49,8 @@ impl Qoder {
         Self::cli_path().is_some()
     }
 
-    /// 最近活跃会话（12 小时内），用于 --resume 续写
-    fn latest_session() -> Option<Session> {
+    /// 最近活跃会话（12 小时内）的 transcript 路径，镜像线程也用它
+    pub fn latest_session_file() -> Option<PathBuf> {
         let home = std::env::var("HOME").ok()?;
         let root = PathBuf::from(home).join(".qoder/projects");
         let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
@@ -64,7 +64,9 @@ impl Qoder {
                 if p.extension().and_then(|e| e.to_str()) != Some("jsonl") {
                     continue;
                 }
-                let mtime = std::fs::metadata(&p).ok()?.modified().ok()?;
+                let Ok(mtime) = std::fs::metadata(&p).and_then(|m| m.modified()) else {
+                    continue;
+                };
                 if best.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
                     best = Some((mtime, p));
                 }
@@ -72,9 +74,12 @@ impl Qoder {
         }
         let (mtime, path) = best?;
         let age = std::time::SystemTime::now().duration_since(mtime).ok()?;
-        if age.as_secs() > SESSION_MAX_AGE_SECS {
-            return None;
-        }
+        (age.as_secs() <= SESSION_MAX_AGE_SECS).then_some(path)
+    }
+
+    /// 最近活跃会话（12 小时内），用于 --resume 续写
+    fn latest_session() -> Option<Session> {
+        let path = Self::latest_session_file()?;
         let first = std::fs::File::open(&path)
             .ok()
             .and_then(|f| BufReader::new(f).lines().next().transpose().ok())

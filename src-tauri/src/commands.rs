@@ -62,8 +62,15 @@ pub fn focus_window(window: WebviewWindow) {
 #[tauri::command]
 pub fn ask(app: AppHandle, prompt: String, on_event: Channel<AgentEvent>) {
     let settings = app.state::<Shared>().0.lock().unwrap().settings.clone();
+    {
+        let shared = app.state::<Shared>();
+        let mut rt = shared.0.lock().unwrap();
+        rt.ask_active = true;
+        rt.ask_seq = rt.ask_seq.wrapping_add(1);
+    }
     std::thread::spawn(move || {
         Qoder::new(settings).run(&prompt, &on_event);
+        app.state::<Shared>().0.lock().unwrap().ask_active = false;
     });
 }
 

@@ -39,6 +39,10 @@ pub struct Runtime {
     pub visible: bool,
     /// 托盘菜单句柄（用于同步勾选状态）
     pub tray_menu: Option<Menu<Wry>>,
+    /// 岛内 ask 进行中（镜像线程据此跳过 CLI 自己写入的回复）
+    pub ask_active: bool,
+    /// 岛内 ask 发起计数：即使 ask 短于一次轮询也能被镜像线程感知
+    pub ask_seq: u64,
 }
 
 pub struct Shared(pub Mutex<Runtime>);
@@ -58,6 +62,8 @@ impl Shared {
             grace_until: None,
             visible: false,
             tray_menu: None,
+            ask_active: false,
+            ask_seq: 0,
         })))
     }
 

@@ -2,6 +2,7 @@ mod agents;
 mod commands;
 mod hover;
 mod state;
+mod watch;
 mod window;
 
 use tauri::Manager;
@@ -12,6 +13,7 @@ pub fn run() {
             let shared = state::Shared::load(app.handle())?;
             app.manage(shared);
             hover::spawn(app.handle().clone());
+            watch::spawn(app.handle().clone());
             window::setup_tray(app)?;
             #[cfg(target_os = "macos")]
             if let Some(w) = app.get_webview_window("main") {
