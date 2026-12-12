@@ -238,14 +238,20 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
     let show_i = MenuItemBuilder::with_id("show", "显示灵动岛").build(app)?;
     let hide_i = MenuItemBuilder::with_id("hide", "隐藏灵动岛").build(app)?;
     let sep = PredefinedMenuItem::separator(app)?;
+    let initial = app.state::<crate::state::Shared>().0.lock().unwrap().settings.clone();
     let hover_i = CheckMenuItemBuilder::with_id("hover", "悬停自动显示")
-        .checked(true)
+        .checked(initial.hover_show)
         .build(app)?;
-    let perf_i = CheckMenuItemBuilder::with_id("perf", "性能模式").build(app)?;
+    let idle_i = CheckMenuItemBuilder::with_id("idle_show", "空闲时保持显示")
+        .checked(initial.idle_show)
+        .build(app)?;
+    let perf_i = CheckMenuItemBuilder::with_id("perf", "性能模式")
+        .checked(initial.perf)
+        .build(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit_i = MenuItemBuilder::with_id("quit", "退出 SparkIsle").build(app)?;
     let menu = MenuBuilder::new(app)
-        .items(&[&show_i, &hide_i, &sep, &hover_i, &perf_i, &sep2, &quit_i])
+        .items(&[&show_i, &hide_i, &sep, &hover_i, &idle_i, &perf_i, &sep2, &quit_i])
         .build()?;
     {
         let shared = app.state::<crate::state::Shared>();
@@ -268,6 +274,17 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
                 };
                 shared.save(app);
                 set_tray_check(app, "hover", checked);
+            }
+            "idle_show" => {
+                let shared = app.state::<crate::state::Shared>();
+                let checked = {
+                    let mut rt = shared.0.lock().unwrap();
+                    rt.settings.idle_show = !rt.settings.idle_show;
+                    rt.settings.idle_show
+                };
+                shared.save(app);
+                crate::hover::apply_idle_show(app, checked);
+                set_tray_check(app, "idle_show", checked);
             }
             "perf" => {
                 let shared = app.state::<crate::state::Shared>();

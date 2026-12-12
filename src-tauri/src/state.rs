@@ -6,10 +6,14 @@ use std::time::Instant;
 use tauri::menu::Menu;
 use tauri::{AppHandle, Manager, Wry};
 
+use crate::usage::UsageStats;
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub hover_show: bool,
+    /// 空闲态也常驻显示（否则光标离开热区即隐藏）
+    pub idle_show: bool,
     pub perf: bool,
     pub scale: f64,
     pub permission_mode: String,
@@ -19,6 +23,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             hover_show: true,
+            idle_show: false,
             perf: false,
             scale: 1.0,
             permission_mode: "default".into(),
@@ -43,6 +48,8 @@ pub struct Runtime {
     pub ask_active: bool,
     /// 岛内 ask 发起计数：即使 ask 短于一次轮询也能被镜像线程感知
     pub ask_seq: u64,
+    /// 真实用量统计（usage 线程维护，启动引导与前端增量更新共用）
+    pub usage: UsageStats,
 }
 
 pub struct Shared(pub Mutex<Runtime>);
@@ -64,6 +71,7 @@ impl Shared {
             tray_menu: None,
             ask_active: false,
             ask_seq: 0,
+            usage: UsageStats::default(),
         })))
     }
 

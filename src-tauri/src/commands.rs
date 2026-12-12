@@ -4,6 +4,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::agents::{qoder::Qoder, AgentAdapter, AgentEvent};
 use crate::state::Shared;
+use crate::usage::UsageStats;
 use crate::window;
 
 #[derive(Serialize)]
@@ -27,6 +28,12 @@ pub fn get_bootstrap(app: AppHandle) -> BootstrapInfo {
         scale: rt.settings.scale,
         notch: window::notch_at_cursor(&app),
     }
+}
+
+/// 用量快照（usage 线程尚未产出时返回 0，前端随后由事件增量更新）
+#[tauri::command]
+pub fn get_usage(app: AppHandle) -> UsageStats {
+    app.state::<Shared>().0.lock().unwrap().usage
 }
 
 /// 前端上报岛状态：内容态出现时弹岛并保持，直到光标碰触
@@ -93,6 +100,7 @@ pub fn open_agent_app() {
 #[tauri::command]
 pub fn set_setting(app: AppHandle, key: String, value: serde_json::Value) {
     let shared = app.state::<Shared>();
+    let mut apply_idle = None;
     {
         let mut rt = shared.0.lock().unwrap();
         match key.as_str() {
@@ -111,10 +119,19 @@ pub fn set_setting(app: AppHandle, key: String, value: serde_json::Value) {
                     rt.settings.hover_show = v;
                 }
             }
+            "idle_show" => {
+                if let Some(v) = value.as_bool() {
+                    rt.settings.idle_show = v;
+                    apply_idle = Some(v);
+                }
+            }
             _ => {}
         }
     }
     shared.save(&app);
+    if let Some(v) = apply_idle {
+        crate::hover::apply_idle_show(&app, v);
+    }
 }
 
 #[cfg(target_os = "macos")]
