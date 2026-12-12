@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SparkIsle</title>
+  <link rel="stylesheet" href="island.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <!-- 岛本体 -->
+  <div class="island" id="island" data-state="idle" role="region" aria-label="Qoder Agent 灵动岛">
+    <div class="sr-live" aria-live="polite" aria-atomic="true"></div>
+
+    <div class="view view--idle" data-view="idle">
+      <span class="agent-badge" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2.4c.4 2.9 1.7 4.2 4.6 4.6-2.9.4-4.2 1.7-4.6 4.6-.4-2.9-1.7-4.2-4.6-4.6 2.9-.4 4.2-1.7 4.6-4.6Z" fill="#fff"/></svg></span>
+      <span class="idle-label">Agent 空闲</span>
+    </div>
+
+    <div class="view view--working" data-view="working">
+      <span class="agent-badge" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2.4c.4 2.9 1.7 4.2 4.6 4.6-2.9.4-4.2 1.7-4.6 4.6-.4-2.9-1.7-4.2-4.6-4.6 2.9-.4 4.2-1.7 4.6-4.6Z" fill="#fff"/></svg></span>
+      <span class="working-label">正在回答…</span>
+      <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    </div>
+
+    <div class="view view--ask" data-view="ask">
+      <span class="agent-badge agent-badge--sm" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2.4c.4 2.9 1.7 4.2 4.6 4.6-2.9.4-4.2 1.7-4.6 4.6-.4-2.9-1.7-4.2-4.6-4.6 2.9-.4 4.2-1.7 4.6-4.6Z" fill="#fff"/></svg></span>
+      <input class="ask-input" type="text" placeholder="问点什么…" autocomplete="off" aria-label="向 Agent 提问">
+      <button class="ask-send" type="button" aria-label="发送" disabled>
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 2.6 13.4 8H9.8v4.6H6.2V8H2.6L8 2.6Z"/></svg>
+      </button>
+    </div>
+
+    <div class="view view--reply" data-view="reply">
+      <div class="card">
+        <header class="card-head">
+          <span class="agent-badge agent-badge--sm" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2.4c.4 2.9 1.7 4.2 4.6 4.6-2.9.4-4.2 1.7-4.6 4.6-.4-2.9-1.7-4.2-4.6-4.6 2.9-.4 4.2-1.7 4.6-4.6Z" fill="#fff"/></svg></span>
+          <h2 class="card-title">Qoder Agent</h2>
+          <span class="badge" id="reply-badge" hidden></span>
+          <span class="card-meta" id="reply-meta">刚刚</span>
+        </header>
+        <p class="card-body" id="reply-text"></p>
+      </div>
+      <div class="countdown" aria-hidden="true"><i></i></div>
+    </div>
+
+    <div class="view view--permission" data-view="permission">
+      <div class="card">
+        <header class="card-head">
+          <span class="shield" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><path fill="currentColor" d="M8 1.2c.3 0 .6.1.8.2l4.5 1.9c.4.2.7.6.7 1.1v3c0 3.1-2.2 5.4-5.3 6.7-.4.2-.9.2-1.4 0C4.2 12.8 2 10.5 2 7.4v-3c0-.5.3-.9.7-1.1l4.5-1.9c.2-.1.5-.2.8-.2Z"/><rect x="7.3" y="5.2" width="1.4" height="4.6" rx=".7" fill="#0c0c0d"/><circle cx="8" cy="11.4" r=".9" fill="#0c0c0d"/></svg></span>
+          <h2 class="card-title" id="perm-title">权限请求</h2>
+          <span class="badge" id="perm-badge" hidden></span>
+        </header>
+        <div class="preempt" id="perm-preempt" hidden>
+          <p class="preempt-label">Agent 刚才说</p>
+          <p class="preempt-text" id="perm-preempt-text"></p>
+        </div>
+        <p class="perm-detail" id="perm-detail"></p>
+        <pre class="perm-command" id="perm-command" hidden></pre>
+        <div class="perm-actions">
+          <button class="btn btn--primary" type="button" data-decision="allow">允许</button>
+          <button class="btn" type="button" data-decision="always">始终允许</button>
+          <button class="btn btn--danger" type="button" data-decision="deny">拒绝</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="view view--expanded" data-view="expanded">
+      <div class="card">
+        <header class="card-head">
+          <span class="agent-badge agent-badge--sm" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2.4c.4 2.9 1.7 4.2 4.6 4.6-2.9.4-4.2 1.7-4.6 4.6-.4-2.9-1.7-4.2-4.6-4.6 2.9-.4 4.2-1.7 4.6-4.6Z" fill="#fff"/></svg></span>
+          <h2 class="card-title">Qoder Agent</h2>
+          <span class="badge" id="expanded-badge" hidden></span>
+          <span class="card-meta" id="expanded-meta">刚刚</span>
+        </header>
+        <p class="card-body card-body--full" id="expanded-text"></p>
+        <footer class="card-foot">
+          <button class="btn" type="button" data-action="copy">复制</button>
+          <button class="btn" type="button" data-action="open">打开 Agent</button>
+          <button class="btn btn--primary" type="button" data-action="collapse">收起</button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <script src="island.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

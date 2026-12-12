@@ -306,6 +306,8 @@ Constraints: no text, no logos, no people, no buildings, no watermark, no UI ele
 
 ### 7.2 下一步路线
 
+> 注：M2（Tauri 套壳）、M3（接入真实 Agent，Qoder）已完成，见 §8；以下为当时规划存档。
+
 1. **M1 原型验收**：按 §6 的几何与逻辑用例自测 + 截图验证，通过后再套壳。
 2. **M2 Tauri 套壳**：
    - 窗口：透明、无边框、置顶、跳过任务栏，尺寸按最大态（约 480×320）预留，点击穿透透明区域（`set_ignore_cursor_events` 按状态切换 / 或用系统级 region）。
@@ -316,3 +318,54 @@ Constraints: no text, no logos, no people, no buildings, no watermark, no UI ele
 ### 7.3 复查规范
 
 可用 `baseline-ui` 与 `fixing-motion-performance` 两个技能（来源 `ibelick/skills`）让 agent 按本文规范复查实现；注意 `skills.sh` 上的 `ibelick/ui-skills@*` 标识指向错误仓库，别用。
+
+---
+
+## 8. Tauri 桌面外壳（已实现）
+
+选型结论：**Tauri 2**（系统 WebView + Rust 后端）。相对 Electron：二进制几 MB 而非 150MB+、内存占用低、启动快，系统 WebView 在低配机上明显更顺。为满足"极低配机器可运行"，前端**零依赖零打包**（原生 HTML/CSS/JS，`frontendDist` 直接指向 `ui/`，`withGlobalTauri` 免 npm 包），release 构建开 `opt-level="s"`/`lto`/`strip`。
+
+### 8.1 文件结构
+
+| 路径 | 职责 |
+|---|---|
+| `ui/`（index.html、app.css、app.js、island.css、island.js） | 生产前端：仅岛视图 + Tauri 桥接，无 demo 层 |
+| `src-tauri/src/window.rs` | 屏幕几何（多屏物理坐标、菜单栏/刘海避让）、定位、托盘 |
+| `src-tauri/src/hover.rs` | 光标轮询线程（120ms）：热区弹出 / 离开收起 |
+| `src-tauri/src/state.rs` | Settings + 运行时状态（单 Mutex），落盘 `app_config_dir()/settings.json` |
+| `src-tauri/src/agents/` | Agent 适配层：`AgentAdapter` trait + `qoder.rs`（Qoder CLI 无头协议） |
+| `src-tauri/src/commands.rs` | IPC 命令：bootstrap / 状态上报 / 改尺寸 / 提问 / 设置 |
+
+### 8.2 窗口与定位
+
+- 窗口：透明、无边框、置顶、跳过任务栏、不可缩放、`acceptFirstMouse`、初始不可见；`macOSPrivateApi: true`。
+- 前端按内容测量尺寸（含阴影边距 34/60px），`resize_window` 命令改窗口大小并**重新居中**——岛永远贴当前光标所在屏顶部居中，避开菜单栏/刘海（`NSScreen`：menubar 高度与 `safeAreaInsets.top` 取大）。
+- 屏幕缓存 2s 刷新；NSScreen 查询派发到主线程执行（objc2 0.6 + MainThreadMarker）。
+- **刘海停靠**：刘海屏上窗口层级抬到 `NSStatusWindowLevel`（菜单栏之上），垂直嵌入菜单栏行、水平对屏居中（内置屏刘海居中 ⇒ 岛对刘海居中）；内容经 `screen-notch` 事件拿到 `--notch-w/--notch-h` CSS 变量，**全部内容下沉到刘海下缘以下**——刘海那一行只留纯黑岛体与物理刘海无缝融合（空闲/思考条、卡片标题与正文、输入行一律如此），任何文字不会被刘海遮挡；无刘海屏维持原避让逻辑。刘海模式下岛体改**纯黑不透明**（去模糊与内描边，仅留外投影），与物理刘海同色无缝衔接。
+- **Space 归属**：窗口设 `CanJoinAllSpaces | FullScreenAuxiliary` 集合行为，切到副屏任意 Space（含全屏）岛都可见——否则 show 后窗口会挂在主屏 Space 上，副屏其他 Space 看不到。
+- 坐标约定：tao 显示器位置是 CG 空间（主屏**左上**原点、y 向下、物理像素），`NSScreen` 是主屏**左下**原点、y 向上、pt——换算时除以缩放再翻 y（`ns_y = 主屏高 - y/scale - h/scale`）；菜单栏高度取 frame 与 visibleFrame 的**顶边差**（底边差是 Dock 侧，方向反）。
+
+### 8.3 显隐状态机（Rust 侧轮询，不依赖前端 hover 事件）
+
+macOS 在静止光标下重现隐藏窗口不补发 mouseenter，所以由 Rust 120ms 轮询原生光标坐标：
+
+- **热区**（屏幕顶部避让线 + 72pt 内）→ 弹出；**离开热区且无内容** → 收起。
+- `hold_show`：前端上报 working/reply/permission 内容态时置位，内容保持显示直到光标碰触岛。
+- `suppress_hover`：托盘手动隐藏后抑制弹出，光标离开热区自动解除。
+- `grace_until`：托盘手动显示后 1500ms 宽限，期间离开不立即收起。
+- 托盘菜单：显示 / 隐藏 / 悬停自动显示（勾选）/ 性能模式（勾选）/ 退出；性能模式切换经 `perf-changed` 事件同步前端（关闭 backdrop-filter 与动画）。
+- **入场动画**：`window::show` 后发 `island-shown` 事件，前端给壳加 `is-entering` 类跑 `island-in` 关键帧——从顶部（刘海位，`transform-origin: 50% 0`）以 50% 缩放 + 透明淡入，850ms `cubic-bezier(0.3, 0.9, 0.35, 1.08)`（快速浮现、中段舒展、尾段轻微回弹），收起时发 `island-hidden` 移除类并在下次弹出前强制回流，保证动画每次都重播；`prefers-reduced-motion` 下关闭。
+
+### 8.4 Agent 适配层（Qoder 先行，可扩展）
+
+`AgentAdapter` trait：`name/available/run(prompt, Channel<AgentEvent>)`；`AgentEvent`（started/chunk/done/error）经 Tauri Channel 流式回前端 → `showStream/appendStream/finishStream`。新增 agent 工具只需实现 trait 并在 `ask` 命令里按 `settings.agent` 注册/分发。
+
+Qoder 实现要点（`agents/qoder.rs`）：
+
+- CLI：`~/.qoder/entry/qoder -p --output-format stream-json --permission-mode <mode> [--resume <id>]`；提示词走 **stdin**（避免 argv 注入），写完关闭即提交。
+- 会话恢复：扫 `~/.qoder/projects/*/*.jsonl` 取 12h 内最新会话的 `session_id`/`cwd`。
+- **必须清理 12 个 `QODER_*` 环境变量**，否则嵌套 CLI 会挂到宿主会话或进入已废弃 SDK worker 模式（exit 42）。
+- 事件解析：`assistant`（content[] 中 text 条目 → chunk）、`result`（is_error/subtype → error，否则 done）。
+
+**安全说明**：当前 Qoder 无头 CLI 在 default 权限模式下**自动执行工具**，不会发送 permission_request 事件（已实测）。若要审批式交互，把设置里的 permission mode 调严（如 `accept_edits`/`plan`），或等 CLI 支持权限事件后桥接 `permission` 卡片回 CLI。
+

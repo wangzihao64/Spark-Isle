@@ -1,0 +1,133 @@
+/* 宿主层：Tauri 桥接。职责：窗口尺寸同步、状态上报、Agent 流式接入、性能模式。 */
+(function () {
+  'use strict';
+
+  var T = window.__TAURI__;
+  var invoke = T.core.invoke;
+  var island = document.getElementById('island');
+
+  /* ---- 性能模式 ---- */
+  function setPerf(on) {
+    document.documentElement.classList.toggle('is-perf', !!on);
+  }
+
+  /* ---- 窗口尺寸同步（含阴影边距） ---- */
+  var PAD_X = 34;
+  var PAD_Y = 60;
+  var resizeRaf = 0;
+  function reportSize() {
+    var r = island.getBoundingClientRect();
+    invoke('resize_window', {
+      width: Math.ceil(r.width + PAD_X * 2),
+      height: Math.ceil(r.height + PAD_Y),
+    }).catch(function () {});
+  }
+  function scheduleResize() {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(function () { resizeRaf = 0; reportSize(); });
+  }
+  new ResizeObserver(scheduleResize).observe(island);
+
+  /* ---- 状态上报（Rust 据此判定自动隐藏） ---- */
+  function reportState() {
+    invoke('report_state', { state: island.dataset.state }).catch(function () {});
+  }
+  new MutationObserver(reportState).observe(island, {
+    attributes: true,
+    attributeFilter: ['data-state'],
+  });
+
+  /* ---- 输入时让窗口获得键盘焦点 ---- */
+  document.addEventListener('focusin', function () {
+    invoke('focus_window').catch(function () {});
+  });
+
+  /* ---- Agent 流式接入 ---- */
+  Island.onAsk(async function (question) {
+    return new Promise(function (resolve, reject) {
+      var channel = new T.core.Channel();
+      var shown = false;
+      channel.onmessage = function (ev) {
+        if (ev.type === 'started') {
+          Island.showStream({ meta: '正在回答…' });
+          shown = true;
+        } else if (ev.type === 'chunk') {
+          if (!shown) { Island.showStream({ meta: '正在回答…' }); shown = true; }
+          Island.appendStream(ev.text);
+        } else if (ev.type === 'done') {
+          if (!shown) Island.showStream({ meta: '刚刚' });
+          Island.finishStream({ meta: '刚刚' });
+          resolve(undefined); // 已自行展示
+        } else if (ev.type === 'error') {
+          if (!shown) {
+            // 错误走 island.js 的错误分支统一展示
+            reject(new Error(ev.message));
+          } else {
+            Island.finishStream({ meta: '刚刚' });
+            resolve(undefined);
+          }
+        }
+      };
+      invoke('ask', { prompt: question, onEvent: channel }).catch(function (err) {
+        reject(new Error(String(err)));
+      });
+    });
+  });
+
+  /* ---- 宿主动作 ---- */
+  island.addEventListener('island:action', function (e) {
+    if (e.detail.action === 'open-agent') {
+      invoke('open_agent_app').catch(function () {});
+    }
+  });
+
+  /* ---- 事件 ---- */
+  T.event.listen('perf-changed', function (ev) {
+    setPerf(!!ev.payload);
+  });
+
+  /* ---- 入场动画：窗口显示时从顶部缓缓弹出 ---- */
+  T.event.listen('island-shown', function () {
+    island.classList.remove('is-entering');
+    void island.offsetWidth; // 强制回流，保证重复弹出时动画重新播放
+    island.classList.add('is-entering');
+  });
+  T.event.listen('island-hidden', function () {
+    island.classList.remove('is-entering');
+  });
+
+  /* ---- 刘海模式：岛嵌入菜单栏行，内容分列刘海两侧 ---- */
+  function applyNotch(p) {
+    p = p || {};
+    var root = document.documentElement;
+    root.classList.toggle('is-notch', !!p.active);
+    if (p.active) {
+      root.style.setProperty('--notch-w', Math.round(p.width || 0) + 'px');
+      root.style.setProperty('--notch-h', Math.round(p.height || 0) + 'px');
+    } else {
+      root.style.removeProperty('--notch-w');
+      root.style.removeProperty('--notch-h');
+    }
+    scheduleResize();
+  }
+  T.event.listen('screen-notch', function (ev) {
+    applyNotch(ev.payload);
+  });
+
+  /* ---- 启动 ---- */
+  (async function bootstrap() {
+    try {
+      var info = await invoke('get_bootstrap');
+      setPerf(info.perf);
+      if (info.scale) Island.setScale(info.scale);
+      applyNotch(info.notch);
+      reportSize();
+      reportState();
+      if (!info.agentAvailable) {
+        Island.notify({ text: '未检测到 Qoder CLI，请确认已安装 Qoder。', meta: '系统', duration: 6000 });
+      }
+    } catch (err) {
+      console.error('bootstrap failed:', err);
+    }
+  })();
+})();

@@ -51,6 +51,22 @@
 .island.is-paused .dots i,
 .island.is-paused .view--idle .agent-badge { animation-play-state: paused; }
 
+/* ---- 入场：窗口显示时从顶部（刘海位）缓缓放大淡入 ---- */
+/* 曲线前段快（快速浮现）、中段舒展、尾段带轻微回弹，整体 850ms */
+@keyframes island-in {
+  from {
+    transform: translateX(-50%) scale(calc(var(--island-scale, 1) * 0.5));
+    opacity: 0;
+  }
+  to {
+    transform: translateX(-50%) scale(var(--island-scale, 1));
+    opacity: 1;
+  }
+}
+.island.is-entering {
+  animation: island-in 850ms cubic-bezier(0.3, 0.9, 0.35, 1.08);
+}
+
 [hidden] { display: none !important; }
 
 /* ---- 视图：绝对定位 + max-content，变形时文字不重排 ---- */
@@ -358,11 +374,41 @@
   white-space: nowrap;
 }
 
+/* ---- 刘海模式：岛嵌入菜单栏行，内容分列刘海两侧 ---- */
+/* 岛体改纯黑不透明、去模糊与内描边，与物理刘海同色无缝衔接 */
+.is-notch .island {
+  background: #000;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 8px 20px rgba(0, 0, 0, 0.22),
+    0 24px 56px rgba(0, 0, 0, 0.34);
+}
+.is-notch .view--idle,
+.is-notch .view--working {
+  width: calc(var(--notch-w, 0px) + 168px);
+  /* 内容整体下沉到刘海以下：刘海行只留岛体黑底与刘海融合 */
+  height: calc(40px + var(--notch-h, 0px));
+  padding-top: var(--notch-h, 0px);
+  justify-content: space-between;
+}
+/* 回复/权限/展开卡：卡片内容（标题、正文）一律从刘海下缘开始 */
+.is-notch .card {
+  padding-top: calc(12px + var(--notch-h, 0px));
+}
+.is-notch .view--ask {
+  /* 输入行整体下沉到刘海以下，避免中间字符被物理遮挡 */
+  height: calc(48px + var(--notch-h, 0px));
+  padding-top: calc(10px + var(--notch-h, 0px));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .island,
   .view,
   .btn,
   .ask-send { transition: none; }
   .dots i,
+  .island.is-entering,
   .island[data-state="idle"] .view--idle .agent-badge { animation: none; }
 }

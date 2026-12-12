@@ -143,6 +143,53 @@
     advanceAfterReply();
   }
 
+  /* ---- 流式回复（宿主接入 Agent 流式输出） ---- */
+  function showStream(opts) {
+    opts = opts || {};
+    cancelCountdown();
+    current = { text: '', meta: opts.meta ? String(opts.meta) : '正在回答…', duration: 6000, streaming: true };
+    els.replyText.textContent = '';
+    els.expandedText.textContent = '';
+    els.replyMeta.textContent = current.meta;
+    els.expandedMeta.textContent = current.meta;
+    setState('reply');
+    announce('Agent 开始回答');
+  }
+  function appendStream(text) {
+    if (!current || !current.streaming) return;
+    current.text += String(text == null ? '' : text);
+    if (state === 'reply' || state === 'expanded') {
+      els.replyText.textContent = current.text;
+      els.expandedText.textContent = current.text;
+      els.replyMeta.textContent = '正在回答…' + (isTruncated(els.replyText) ? ' · 点击展开' : '');
+      scheduleMeasure();
+    }
+  }
+  function finishStream(opts) {
+    opts = opts || {};
+    if (!current || !current.streaming) return;
+    current.streaming = false;
+    current.meta = opts.meta ? String(opts.meta) : '刚刚';
+    current.duration = Math.max(400, Number(opts.duration) || 6000);
+    if (state === 'reply') {
+      if (!current.text) current.text = '(无回复内容)';
+      els.replyText.textContent = current.text;
+      els.replyMeta.textContent = current.meta + (isTruncated(els.replyText) ? ' · 点击展开' : '');
+      setState('reply');
+      startCountdown(current.duration);
+    } else if (state === 'expanded') {
+      if (!current.text) current.text = '(无回复内容)';
+      els.expandedText.textContent = current.text;
+      els.expandedMeta.textContent = current.meta;
+      setState('expanded'); // 展开态不自动收起
+    } else if (state === 'permission' && preempted === current) {
+      // 被权限卡抢占：恢复时同一对象带着完整文本与倒计时回来
+    } else {
+      // 期间已被收起/切走：按普通回复重新投递
+      notify({ text: current.text || '(无回复内容)', meta: current.meta, duration: current.duration });
+    }
+  }
+
   /* ---- 倒计时（Web Animations，悬停暂停） ---- */
   function startCountdown(ms) {
     cancelCountdown();
@@ -261,7 +308,8 @@
     setState('working');
     try {
       var answer = await askHandler(q);
-      showReply({ text: String(answer), meta: '刚刚' });
+      // 约定：返回 undefined 表示 onAsk 已自行流式展示，不重复播报
+      if (answer !== undefined) showReply({ text: String(answer), meta: '刚刚' });
     } catch (err) {
       showReply({ text: '回答失败：' + (err && err.message ? err.message : err), meta: '系统', duration: 5000 });
     }
@@ -346,6 +394,9 @@
     setWorking: setWorking,
     notify: notify,
     requestPermission: requestPermission,
+    showStream: showStream,
+    appendStream: appendStream,
+    finishStream: finishStream,
     setScale: setScale,
     getScale: getScale,
     onAsk: onAsk,
