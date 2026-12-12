@@ -21,17 +21,7 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 window::raise_above_menu_bar(&w);
             }
-            // 空闲常驻开启时，启动即把岛摆上屏幕
-            if app
-                .state::<state::Shared>()
-                .0
-                .lock()
-                .unwrap()
-                .settings
-                .idle_show
-            {
-                hover::apply_idle_show(app.handle(), true);
-            }
+            // 空闲常驻的启动上屏由前端 frontend_ready 触发（等布局就绪再显示）
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -39,6 +29,7 @@ pub fn run() {
             commands::get_usage,
             commands::report_state,
             commands::resize_window,
+            commands::frontend_ready,
             commands::focus_window,
             commands::ask,
             commands::open_agent_app,

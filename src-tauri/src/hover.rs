@@ -23,7 +23,7 @@ pub fn spawn(app: AppHandle) {
             let Ok(pos) = app.cursor_position() else { continue };
             let Some(window) = app.get_webview_window("main") else { continue };
             let state = app.state::<Shared>();
-            let (visible, ui_state, hold, suppress, hover_on, idle_show, in_grace) = {
+            let (visible, ui_state, hold, suppress, hover_on, idle_show, in_grace, ready) = {
                 let rt = state.0.lock().unwrap();
                 (
                     rt.visible,
@@ -33,6 +33,7 @@ pub fn spawn(app: AppHandle) {
                     rt.settings.hover_show,
                     rt.settings.idle_show,
                     rt.grace_until.map(|t| Instant::now() < t).unwrap_or(false),
+                    rt.ready,
                 )
             };
             let in_hot = hover_on && screens_cache.iter().any(|s| s.in_hot_zone(pos.x, pos.y));
@@ -65,19 +66,26 @@ pub fn spawn(app: AppHandle) {
                     let _ = window::hide(&app, &window);
                     state.0.lock().unwrap().visible = false;
                 }
-            } else if in_hot && !suppress {
-                let _ = window::show(&app, &window);
-                state.0.lock().unwrap().visible = true;
+            } else if in_hot && !suppress && ready {
+                // 刘海信息刚变化时本轮不上屏：先让前端按新布局测量窗口，
+                // 下一轮再显示，避免首帧出现在错误位置后再跳一下
+                if !window::place(&app, &window).unwrap_or(false) {
+                    let _ = window::show_now(&app, &window);
+                    state.0.lock().unwrap().visible = true;
+                }
             }
         }
     });
 }
 
 pub fn show_with_grace(app: &AppHandle) {
+    let state = app.state::<Shared>();
+    if !state.0.lock().unwrap().ready {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window::show(app, &window);
     }
-    let state = app.state::<Shared>();
     let mut rt = state.0.lock().unwrap();
     rt.visible = true;
     rt.suppress_hover = false;

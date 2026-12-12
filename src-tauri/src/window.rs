@@ -9,7 +9,7 @@ pub struct Notch {
 }
 
 /// 发给前端的刘海信息（逻辑 px，即 CSS 像素）
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct NotchInfo {
     pub active: bool,
     pub width: f64,
@@ -66,8 +66,9 @@ pub fn screens(app: &AppHandle) -> Vec<Screen> {
         .collect()
 }
 
-/// 将窗口定位到光标所在屏（无则主屏）顶部居中；刘海屏嵌入菜单栏行、垂直居中于刘海
-pub fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+/// 将窗口定位到光标所在屏（无则主屏）顶部居中；刘海屏嵌入菜单栏行、垂直居中于刘海。
+/// 返回刘海信息是否发生变化（变化时前端需要重新布局，调用方应等布局完成再显示）
+pub fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<bool> {
     let screens = screens(app);
     let pos = app
         .cursor_position()
@@ -77,7 +78,7 @@ pub fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
         .find(|s| s.contains(pos.x, pos.y))
         .or_else(|| screens.first())
     else {
-        return Ok(());
+        return Ok(false);
     };
     let size = window.outer_size()?;
     let px = screen.x as f64 + (screen.w as f64 - size.width as f64) / 2.0;
@@ -98,8 +99,19 @@ pub fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
             height: 0.0,
         },
     };
-    let _ = app.emit("screen-notch", info);
-    Ok(())
+    let changed = {
+        let state = app.state::<crate::state::Shared>();
+        let mut rt = state.0.lock().unwrap();
+        let changed = rt.last_notch != Some(info);
+        if changed {
+            rt.last_notch = Some(info);
+        }
+        changed
+    };
+    if changed {
+        let _ = app.emit("screen-notch", info);
+    }
+    Ok(changed)
 }
 
 /// 光标所在屏的刘海信息（供启动引导提前布局，避免首帧闪烁）
@@ -219,7 +231,12 @@ fn menu_offset(_x: i32, _y: i32, _w: i32, _h: i32, _scale: f64) -> f64 {
 }
 
 pub fn show(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
-    place(app, window)?;
+    let _ = place(app, window)?;
+    show_now(app, window)
+}
+
+/// 仅显示（定位由调用方先完成），用于悬停路径：让前端按最新布局测量好窗口后再上屏
+pub fn show_now(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     window.show()?;
     let _ = app.emit("island-shown", ());
     Ok(())

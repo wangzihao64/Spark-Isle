@@ -60,6 +60,23 @@ pub fn resize_window(app: AppHandle, window: WebviewWindow, width: f64, height: 
     let _ = window::place(&app, &window);
 }
 
+/// 前端引导完成：此后才允许悬停/托盘弹出，保证首帧即用正确尺寸与刘海布局
+#[tauri::command]
+pub fn frontend_ready(app: AppHandle) {
+    let state = app.state::<Shared>();
+    let idle_show = {
+        let mut rt = state.0.lock().unwrap();
+        rt.ready = true;
+        rt.settings.idle_show
+    };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = window::place(&app, &w);
+    }
+    if idle_show {
+        crate::hover::apply_idle_show(&app, true);
+    }
+}
+
 #[tauri::command]
 pub fn focus_window(window: WebviewWindow) {
     let _ = window.set_focus();
