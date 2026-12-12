@@ -1,0 +1,122 @@
+/* 演示层：模拟桌面背景 + 控制台。上生产删除。 */
+
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  background: #1c1c1e;
+  font-family: var(--font-ui);
+}
+
+.stage { position: fixed; inset: 0; }
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  background: url("wallpaper.jpg") center / cover no-repeat, #1c1c1e;
+}
+
+/* 模拟 macOS 窗口 */
+.mock-window {
+  position: absolute;
+  top: 170px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 80px));
+  height: 320px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 0.5px solid rgba(255, 255, 255, 0.65);
+  border-radius: 12px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+.mock-titlebar {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-bottom: 0.5px solid rgba(0, 0, 0, 0.08);
+}
+.mock-dot { width: 12px; height: 12px; border-radius: 50%; }
+.mock-dot--r { background: #ff5f57; }
+.mock-dot--y { background: #febc2e; }
+.mock-dot--g { background: #28c840; }
+.mock-title { margin-left: auto; font-size: 12px; color: rgba(0, 0, 0, 0.55); }
+.mock-content { display: grid; gap: 10px; padding: 20px; }
+.mock-line { height: 12px; border-radius: 6px; background: rgba(0, 0, 0, 0.08); }
+.mock-line--w60 { width: 60%; }
+.mock-line--w40 { width: 40%; }
+.mock-line--w80 { width: 80%; }
+
+/* 演示控制台：默认收起，左下角黑色胶囊 */
+.demo-toggle {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 200;
+  height: 36px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font: 600 13px/1 var(--font-ui);
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.demo {
+  position: fixed;
+  left: 16px;
+  bottom: 64px;
+  z-index: 200;
+  width: 216px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(28, 28, 30, 0.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.4);
+}
+.demo button {
+  height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: 500 13px/1 var(--font-ui);
+  cursor: pointer;
+}
+.demo button:hover { background: rgba(255, 255, 255, 0.2); }
+.demo-scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+}
+.demo-scale input[type="range"] { flex: 1; accent-color: var(--accent); }
+.demo-scale-value {
+  width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.demo-toast {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 6px 10px;
+  word-break: break-all;
+}
+
+/* headless 截图/探针模式：隐藏演示层 */
+.is-probe .mock-window,
+.is-probe .demo,
+.is-probe .demo-toggle { display: none !important; }

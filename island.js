@@ -1,0 +1,353 @@
+/* 灵动岛 · 岛本体（可复用）
+ * 对外 API：
+ *   Island.setIdle()
+ *   Island.setWorking(text)
+ *   Island.notify({ text, meta, duration })            duration 默认 6000
+ *   Island.requestPermission({ title, detail, command, onDecision })
+ *   Island.setScale(0.8 ~ 1.3) / Island.getScale()
+ *   Island.onAsk(async (question) => answer)
+ * 事件：宿主监听岛上的 'island:action'（detail = { action, ... }）处理「打开 Agent」等动作。
+ */
+(function () {
+  'use strict';
+
+  var shell = document.getElementById('island');
+  var views = {};
+  document.querySelectorAll('.view').forEach(function (v) { views[v.dataset.view] = v; });
+
+  var els = {
+    workingLabel: views.working.querySelector('.working-label'),
+    askInput: views.ask.querySelector('.ask-input'),
+    askSend: views.ask.querySelector('.ask-send'),
+    replyText: views.reply.querySelector('.card-body'),
+    replyMeta: views.reply.querySelector('.card-meta'),
+    replyBadge: views.reply.querySelector('.badge'),
+    expandedText: views.expanded.querySelector('.card-body'),
+    expandedMeta: views.expanded.querySelector('.card-meta'),
+    expandedBadge: views.expanded.querySelector('.badge'),
+    permTitle: views.permission.querySelector('.card-title'),
+    permBadge: views.permission.querySelector('.badge'),
+    permPreempt: views.permission.querySelector('.preempt'),
+    permPreemptText: views.permission.querySelector('.preempt-text'),
+    permDetail: views.permission.querySelector('.perm-detail'),
+    permCommand: views.permission.querySelector('.perm-command'),
+    btnCopy: views.expanded.querySelector('[data-action="copy"]'),
+    btnOpen: views.expanded.querySelector('[data-action="open"]'),
+    btnCollapse: views.expanded.querySelector('[data-action="collapse"]'),
+    countdown: views.reply.querySelector('.countdown'),
+    live: shell.querySelector('.sr-live'),
+  };
+
+  var state = 'idle';
+  var current = null;      // { text, meta, duration }
+  var queue = [];          // 待播回复
+  var preempted = null;    // 被权限抢占的回复
+  var permQueue = [];      // 排队中的权限请求
+  var perm = null;         // 当前权限请求
+  var askHandler = null;
+  var countdownAnim = null;
+
+  /* ---- 缩放 ---- */
+  function clampScale(s) {
+    s = Math.round(Number(s) * 20) / 20;
+    return Math.min(1.3, Math.max(0.8, s));
+  }
+  function getScale() {
+    var v = parseFloat(localStorage.getItem('island.scale'));
+    return Number.isFinite(v) ? clampScale(v) : 1;
+  }
+  function setScale(s) {
+    var v = clampScale(s);
+    localStorage.setItem('island.scale', String(v));
+    shell.style.setProperty('--island-scale', String(v));
+  }
+
+  /* ---- 状态与测量 ---- */
+  function setState(next) {
+    state = next;
+    shell.dataset.state = next;
+    Object.keys(views).forEach(function (name) { views[name].inert = name !== next; });
+    // 内容都在切状态前就位，同步测一次即可；外部尺寸变化由 ResizeObserver 兜底
+    measure();
+  }
+
+  var measureRaf = 0;
+  function scheduleMeasure() {
+    if (measureRaf) return;
+    measureRaf = requestAnimationFrame(function () { measureRaf = 0; measure(); });
+  }
+  function measure() {
+    if (window.innerWidth === 0) return; // 零视口保护：最小化/隐藏时跳过
+    var view = views[state];
+    if (!view) return;
+    var w = view.offsetWidth;
+    var h = view.offsetHeight;
+    shell.style.width = w + 'px';
+    shell.style.height = h + 'px';
+    var r = Math.min(h / 2, 12);
+    shell.style.borderRadius = '0 0 ' + r + 'px ' + r + 'px';
+  }
+  Object.keys(views).forEach(function (name) {
+    new ResizeObserver(scheduleMeasure).observe(views[name]);
+  });
+
+  /* ---- 回复 ---- */
+  function isTruncated(el) { return el.scrollHeight > el.clientHeight + 1; }
+
+  function showReply(item) {
+    current = item;
+    cancelCountdown();
+    els.replyText.textContent = item.text;
+    els.expandedText.textContent = item.text;
+    els.replyMeta.textContent = item.meta;
+    els.expandedMeta.textContent = item.meta;
+    setState('reply');
+    els.replyMeta.textContent = item.meta + (isTruncated(els.replyText) ? ' · 点击展开' : '');
+    startCountdown(Math.max(400, Number(item.duration) || 6000));
+    announce('新回复：' + item.text.slice(0, 60));
+  }
+
+  function notify(opts) {
+    opts = opts || {};
+    var text = String(opts.text == null ? '' : opts.text).trim();
+    if (!text) return;
+    var item = {
+      text: text,
+      meta: opts.meta ? String(opts.meta) : '刚刚',
+      duration: Math.max(400, Number(opts.duration) || 6000),
+    };
+    if (state === 'permission' || state === 'reply' || state === 'expanded' || queue.length) {
+      queue.push(item);
+      updateBadges();
+      return;
+    }
+    showReply(item);
+  }
+
+  function advanceAfterReply() {
+    if (queue.length) {
+      showReply(queue.shift());
+      updateBadges();
+    } else {
+      setIdle();
+    }
+  }
+
+  function expand() {
+    if (state !== 'reply') return;
+    cancelCountdown();
+    setState('expanded');
+  }
+  function collapse() {
+    if (state !== 'expanded') return;
+    advanceAfterReply();
+  }
+
+  /* ---- 倒计时（Web Animations，悬停暂停） ---- */
+  function startCountdown(ms) {
+    cancelCountdown();
+    var bar = els.countdown.querySelector('i');
+    var anim = bar.animate(
+      [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }],
+      { duration: ms, easing: 'linear', fill: 'forwards' }
+    );
+    anim.onfinish = function () {
+      if (countdownAnim === anim && state === 'reply') advanceAfterReply();
+    };
+    countdownAnim = anim;
+    if (shell.matches(':hover')) anim.pause();
+  }
+  function cancelCountdown() {
+    if (countdownAnim) {
+      countdownAnim.cancel();
+      countdownAnim = null;
+    }
+  }
+  shell.addEventListener('pointerenter', function () {
+    if (state !== 'reply' || !countdownAnim) return;
+    if (countdownAnim.playState === 'running') countdownAnim.pause();
+  });
+  shell.addEventListener('pointerleave', function () {
+    if (state !== 'reply' || !countdownAnim) return;
+    if (countdownAnim.playState === 'paused') countdownAnim.play();
+  });
+
+  /* ---- 权限 ---- */
+  function requestPermission(opts) {
+    opts = opts || {};
+    var req = {
+      title: opts.title ? String(opts.title) : '权限请求',
+      detail: opts.detail ? String(opts.detail) : '',
+      command: opts.command ? String(opts.command) : '',
+      onDecision: typeof opts.onDecision === 'function' ? opts.onDecision : null,
+    };
+    if (state === 'permission' || permQueue.length) {
+      permQueue.push(req);
+      updateBadges();
+      return;
+    }
+    preempted = current; // 记住被抢占的回复（可能为 null）
+    showPermission(req);
+  }
+
+  function showPermission(req) {
+    perm = req;
+    els.permTitle.textContent = req.title;
+    els.permDetail.textContent = req.detail;
+    els.permCommand.hidden = !req.command;
+    els.permCommand.textContent = req.command;
+    els.permPreempt.hidden = !preempted;
+    if (preempted) els.permPreemptText.textContent = preempted.text;
+    cancelCountdown();
+    updateBadges();
+    setState('permission');
+    announce('收到权限请求：' + req.title);
+  }
+
+  views.permission.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-decision]');
+    if (!btn) return;
+    var done = perm;
+    perm = null;
+    if (done && done.onDecision) {
+      try { done.onDecision(btn.dataset.decision); } catch (err) { console.error(err); }
+    }
+    if (permQueue.length) {
+      showPermission(permQueue.shift());
+      return;
+    }
+    if (preempted) {
+      var p = preempted;
+      preempted = null;
+      showReply(p);
+    } else {
+      setIdle();
+    }
+  });
+
+  /* ---- 提问 ---- */
+  function enterAsk() {
+    if (state === 'ask') return;
+    setState('ask');
+    requestAnimationFrame(function () { els.askInput.focus(); });
+  }
+
+  els.askInput.addEventListener('input', function () {
+    var has = els.askInput.value.trim().length > 0;
+    els.askSend.disabled = !has;
+    els.askSend.classList.toggle('has-text', has);
+  });
+  els.askInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing && els.askInput.value.trim()) {
+      e.preventDefault();
+      send();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setIdle(); // 草稿保留在输入框里
+    }
+  });
+
+  async function send() {
+    var q = els.askInput.value.trim();
+    if (!q) return;
+    els.askInput.value = '';
+    els.askSend.disabled = true;
+    els.askSend.classList.remove('has-text');
+    if (!askHandler) {
+      showReply({ text: '尚未接入 Agent。请由宿主调用 Island.onAsk(handler) 接入。', meta: '系统', duration: 5000 });
+      return;
+    }
+    els.workingLabel.textContent = '正在回答…';
+    setState('working');
+    try {
+      var answer = await askHandler(q);
+      showReply({ text: String(answer), meta: '刚刚' });
+    } catch (err) {
+      showReply({ text: '回答失败：' + (err && err.message ? err.message : err), meta: '系统', duration: 5000 });
+    }
+  }
+
+  function onAsk(fn) { askHandler = typeof fn === 'function' ? fn : null; }
+
+  /* ---- 复制 / 宿主动作 ---- */
+  function flashButton(btn, label) {
+    var old = btn.textContent;
+    btn.textContent = label;
+    setTimeout(function () { btn.textContent = old; }, 1200);
+  }
+  els.btnCopy.addEventListener('click', async function () {
+    var text = current ? current.text : '';
+    try {
+      await navigator.clipboard.writeText(text);
+      flashButton(els.btnCopy, '已复制');
+    } catch (err) {
+      flashButton(els.btnCopy, '复制失败');
+    }
+  });
+  els.btnOpen.addEventListener('click', function () { emit('open-agent'); });
+  els.btnCollapse.addEventListener('click', collapse);
+  function emit(action) {
+    shell.dispatchEvent(new CustomEvent('island:action', { detail: { action: action } }));
+  }
+
+  /* ---- 视图点击 ---- */
+  views.idle.addEventListener('click', enterAsk);
+  views.reply.addEventListener('click', expand);
+  views.expanded.addEventListener('click', function (e) {
+    if (!e.target.closest('button')) collapse();
+  });
+
+  /* ---- 公共行为 ---- */
+  function setWorking(text) {
+    els.workingLabel.textContent = text ? String(text) : '正在回答…';
+    setState('working');
+  }
+  function setIdle() {
+    queue = [];
+    permQueue = [];
+    preempted = null;
+    current = null;
+    perm = null;
+    cancelCountdown();
+    updateBadges();
+    setState('idle');
+  }
+  function updateBadges() {
+    var n = queue.length;
+    els.replyBadge.hidden = n === 0;
+    els.replyBadge.textContent = '还有 ' + n + ' 条';
+    els.expandedBadge.hidden = n === 0;
+    els.expandedBadge.textContent = '还有 ' + n + ' 条';
+    els.permBadge.hidden = permQueue.length === 0;
+    els.permBadge.textContent = '还有 ' + permQueue.length + ' 个';
+  }
+  function announce(msg) {
+    els.live.textContent = '';
+    requestAnimationFrame(function () { els.live.textContent = msg; });
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && state === 'expanded') collapse();
+  });
+  document.addEventListener('visibilitychange', function () {
+    shell.classList.toggle('is-paused', document.hidden);
+  });
+
+  /* ---- 初始化 ---- */
+  shell.classList.add('is-booting');
+  setScale(getScale());
+  measure();
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () { shell.classList.remove('is-booting'); });
+  });
+
+  window.Island = {
+    setIdle: setIdle,
+    setWorking: setWorking,
+    notify: notify,
+    requestPermission: requestPermission,
+    setScale: setScale,
+    getScale: getScale,
+    onAsk: onAsk,
+  };
+})();

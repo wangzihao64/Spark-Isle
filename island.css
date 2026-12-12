@@ -1,0 +1,353 @@
+/* 灵动岛 · 岛本体（可复用）。与 demo.css 解耦，上生产只带这套 + 岛结构。 */
+
+:root {
+  --text-1: rgba(255, 255, 255, 0.97);
+  --text-2: rgba(235, 235, 245, 0.62);
+  --text-3: rgba(235, 235, 245, 0.52);
+  --fill: rgba(255, 255, 255, 0.1);
+  --fill-hover: rgba(255, 255, 255, 0.16);
+  --accent: #0a84ff;
+  --danger-bg: rgba(255, 69, 58, 0.14);
+  --danger-text: #ff6961;
+  --code-bg: #1a1a1c;
+  --code-text: rgba(255, 255, 255, 0.92);
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI Variable Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --morph: 460ms cubic-bezier(0.32, 0.72, 0, 1);
+  --fade: 200ms ease;
+}
+
+.island,
+.island * { box-sizing: border-box; }
+
+.island {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%) scale(var(--island-scale, 1));
+  transform-origin: 50% 0;
+  background: rgba(12, 12, 13, 0.94);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 44px rgba(0, 0, 0, 0.3),
+    0 4px 12px rgba(0, 0, 0, 0.2);
+  overflow: hidden;
+  contain: layout style;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: width var(--morph), height var(--morph), border-radius var(--morph), transform 240ms ease;
+  z-index: 100;
+  font-family: var(--font-ui);
+  color: var(--text-1);
+  cursor: default;
+}
+.island.is-booting { transition: none; }
+.island.is-paused .dots i,
+.island.is-paused .view--idle .agent-badge { animation-play-state: paused; }
+
+[hidden] { display: none !important; }
+
+/* ---- 视图：绝对定位 + max-content，变形时文字不重排 ---- */
+.view {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  opacity: 0;
+  transform: scale(0.97);
+  pointer-events: none;
+  transition: opacity var(--fade), transform var(--fade);
+}
+.island[data-state="idle"] .view--idle,
+.island[data-state="working"] .view--working,
+.island[data-state="ask"] .view--ask,
+.island[data-state="reply"] .view--reply,
+.island[data-state="permission"] .view--permission,
+.island[data-state="expanded"] .view--expanded {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+/* ---- Agent 图标 ---- */
+.agent-badge {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #5aa8ff, #0a6cff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.agent-badge svg { width: 12px; height: 12px; }
+.agent-badge--sm { width: 16px; height: 16px; border-radius: 5px; }
+.agent-badge--sm svg { width: 10px; height: 10px; }
+.island[data-state="idle"] .view--idle .agent-badge {
+  animation: badge-breathe 3s ease-in-out infinite;
+}
+@keyframes badge-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.78; }
+}
+
+/* ---- 空闲 / 思考条 ---- */
+.view--idle,
+.view--working {
+  height: 40px;
+  padding: 0 16px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.idle-label,
+.working-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.view--working .working-label { color: var(--text-1); }
+
+.dots { display: inline-flex; gap: 4px; }
+.dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-1);
+  animation: dot-jump 1.2s ease-in-out infinite;
+}
+.dots i:nth-child(2) { animation-delay: 0.15s; }
+.dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes dot-jump {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+
+/* ---- 提问条 ---- */
+.view--ask {
+  height: 48px;
+  width: min(440px, calc(100vw - 24px));
+  min-width: 320px;
+  padding: 10px 10px 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ask-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text-1);
+  font: 400 14px/1 var(--font-ui);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ask-input::placeholder { color: var(--text-3); }
+.ask-send {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: none;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.ask-send.has-text { background: var(--accent); color: #fff; cursor: pointer; }
+.ask-send.has-text:hover { transform: scale(1.06); }
+
+/* ---- 卡片（回复 / 权限 / 展开） ---- */
+/* 回复 / 展开固定宽度；权限卡 max-content（最小 304、最大 440） */
+.view--reply,
+.view--expanded {
+  width: min(440px, calc(100vw - 24px));
+}
+.view--permission {
+  width: max-content;
+  max-width: min(440px, calc(100vw - 24px));
+  min-width: 304px;
+}
+.card { padding: 12px 16px 14px; }
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.card-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.card-meta {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-body {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.52;
+  color: var(--text-1);
+  text-wrap: pretty;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.card-body--full { -webkit-line-clamp: 14; }
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.08);
+}
+
+/* ---- 权限卡 ---- */
+.shield {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-1);
+}
+.preempt {
+  margin-bottom: 10px;
+  padding-left: 9px;
+  border-left: 2px solid rgba(255, 255, 255, 0.14);
+}
+.preempt-label { margin: 0 0 3px; font-size: 11.5px; font-weight: 400; color: var(--text-3); }
+.preempt-text {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.perm-detail {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.perm-command {
+  margin: 10px 0 12px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  max-height: 6.2em;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.perm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* ---- 按钮 ---- */
+.btn {
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 16px;
+  background: var(--fill);
+  color: var(--text-1);
+  font: 600 13px/1 var(--font-ui);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--fill-hover); }
+.btn--primary { background: #fff; color: #000; }
+.btn--primary:hover { background: rgba(255, 255, 255, 0.88); }
+.btn--danger { background: var(--danger-bg); color: var(--danger-text); }
+.btn--danger:hover { background: rgba(255, 69, 58, 0.22); }
+.btn:focus-visible,
+.ask-send:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---- 倒计时条 ---- */
+.countdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+.countdown i {
+  display: block;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.3);
+  transform-origin: 0 50%;
+}
+
+/* ---- 无障碍 ---- */
+.sr-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island,
+  .view,
+  .btn,
+  .ask-send { transition: none; }
+  .dots i,
+  .island[data-state="idle"] .view--idle .agent-badge { animation: none; }
+}
