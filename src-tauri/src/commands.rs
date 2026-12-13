@@ -33,7 +33,7 @@ pub fn get_bootstrap(app: AppHandle) -> BootstrapInfo {
 /// 用量快照（usage 线程尚未产出时返回 0，前端随后由事件增量更新）
 #[tauri::command]
 pub fn get_usage(app: AppHandle) -> UsageStats {
-    app.state::<Shared>().0.lock().unwrap().usage
+    app.state::<Shared>().0.lock().unwrap().usage.clone()
 }
 
 /// 前端上报岛状态：内容态出现时弹岛并保持，直到光标碰触

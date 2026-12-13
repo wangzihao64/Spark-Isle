@@ -15,6 +15,7 @@ pub fn run() {
             app.manage(shared);
             hover::spawn(app.handle().clone());
             watch::spawn(app.handle().clone());
+            usage::ensure_webview(app.handle())?;
             usage::spawn(app.handle().clone());
             window::setup_tray(app)?;
             #[cfg(target_os = "macos")]

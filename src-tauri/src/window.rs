@@ -254,6 +254,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
 
     let show_i = MenuItemBuilder::with_id("show", "显示灵动岛").build(app)?;
     let hide_i = MenuItemBuilder::with_id("hide", "隐藏灵动岛").build(app)?;
+    let login_i = MenuItemBuilder::with_id("login", "登录 Qoder 账号…").build(app)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let initial = app.state::<crate::state::Shared>().0.lock().unwrap().settings.clone();
     let hover_i = CheckMenuItemBuilder::with_id("hover", "悬停自动显示")
@@ -268,7 +269,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit_i = MenuItemBuilder::with_id("quit", "退出 SparkIsle").build(app)?;
     let menu = MenuBuilder::new(app)
-        .items(&[&show_i, &hide_i, &sep, &hover_i, &idle_i, &perf_i, &sep2, &quit_i])
+        .items(&[&show_i, &hide_i, &login_i, &sep, &hover_i, &idle_i, &perf_i, &sep2, &quit_i])
         .build()?;
     {
         let shared = app.state::<crate::state::Shared>();
@@ -282,6 +283,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => crate::hover::show_with_grace(app),
             "hide" => crate::hover::hide_suppress(app),
+            "login" => crate::usage::show_login(app),
             "hover" => {
                 let shared = app.state::<crate::state::Shared>();
                 let checked = {

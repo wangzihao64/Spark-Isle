@@ -1,184 +1,191 @@
-use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::webview::WebviewWindowBuilder;
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WindowEvent};
 
 use crate::state::Shared;
 
-const POLL_MS: u64 = 2000;
-/// 统计窗口：近 30 天内修改过的会话文件（月口径需要）
-const WINDOW_SECS: u64 = 30 * 24 * 3600;
+/// 已登录时刷新间隔：用量是仪表数据，2 分钟足够
+const POLL_MS: u64 = 120_000;
+/// 未登录时快速重试：登录完成即自动收起登录窗口
+const LOGIN_POLL_MS: u64 = 5_000;
+const API: &str = "https://qoder.com";
+const LOGIN_URL: &str = "https://qoder.com/account/usage";
+const WINDOW_LABEL: &str = "usage";
 
-/// 真实用量：Qoder 按 credits 计费（转录 message.usage.credits 为每条
-/// assistant 消息的真实扣费；token 字段官方恒为 0，不可用）。
-#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+/// 官方用量（与 qoder.com/account/usage 同源，近 24h 内实时）
+#[derive(Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageStats {
-    /// 今日（本地日）credits
     pub today: f64,
-    /// 近 7 个本地日 credits
     pub week: f64,
-    /// 近 30 个本地日 credits
     pub month: f64,
-    /// 近 30 天 assistant 轮数（按 message.id 去重）
-    pub turns: u64,
+    pub logged_in: bool,
 }
 
-struct FileStats {
-    offset: u64,
-    /// 本地日（epoch 天数）→ credits
-    dates: HashMap<i64, f64>,
-    ids: HashSet<String>,
-}
-
-impl FileStats {
-    fn new() -> Self {
-        Self {
-            offset: 0,
-            dates: HashMap::new(),
-            ids: HashSet::new(),
-        }
+/// 创建（幂等）隐藏的 Qoder 登录 webview：承载官方登录态 cookie，
+/// 用户登录一次后长期有效；窗口关闭改为隐藏，cookie 持久在应用 webview 数据目录。
+pub fn ensure_webview(app: &AppHandle) -> tauri::Result<()> {
+    if app.get_webview_window(WINDOW_LABEL).is_some() {
+        return Ok(());
     }
+    let url = Url::parse(LOGIN_URL).expect("valid login url");
+    let win = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::External(url))
+        .title("Qoder 账号登录")
+        .inner_size(880.0, 920.0)
+        .center()
+        .visible(false)
+        .build()?;
+    let w = win.clone();
+    win.on_window_event(move |e| {
+        if let WindowEvent::CloseRequested { api, .. } = e {
+            api.prevent_close();
+            let _ = w.hide();
+        }
+    });
+    Ok(())
 }
 
-/// 扫描线程：增量读取转录新行，按本地日聚合计费。
-/// 多 agent 扩展点：为后续 Codex 等新增扫描源，归一化为同一份 UsageStats。
+/// 显示登录窗口（托盘菜单 / 首次未登录引导）
+pub fn show_login(app: &AppHandle) {
+    let _ = ensure_webview(app);
+    let Some(w) = app.get_webview_window(WINDOW_LABEL) else { return };
+    // hidden 创建时 macOS 可能未应用 inner_size，显示前强制恢复到可用的登录尺寸
+    let _ = w.set_size(tauri::LogicalSize::new(880.0, 920.0));
+    if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
+        let s = m.size().to_logical::<f64>(m.scale_factor());
+        let x = ((s.width - 880.0) / 2.0).max(0.0);
+        let y = ((s.height - 920.0) / 2.0).max(0.0);
+        let _ = w.set_position(tauri::LogicalPosition::new(x, y));
+    }
+    let _ = w.show();
+    let _ = w.set_focus();
+}
+
+/// 轮询线程：读 webview 的登录 cookie 调官方用量接口。
+/// 多 agent 扩展点：其他 agent（如 Codex）将来新增各自的用量源，合并进 UsageStats。
 pub fn spawn(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut files: HashMap<PathBuf, FileStats> = HashMap::new();
-        let tz = tz_offset();
         let mut last: Option<UsageStats> = None;
+        let mut login_prompted = false;
         loop {
-            let stats = scan(&mut files, tz);
-            if last != Some(stats) {
-                last = Some(stats);
-                app.state::<Shared>().0.lock().unwrap().usage = stats;
-                let _ = app.emit("usage-stats", stats);
+            let stats = match fetch(&app) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("[usage] fetch failed: {e}");
+                    UsageStats::default() // 无 cookie / 未登录 / 网络失败
+                }
+            };
+            if stats.logged_in && app.get_webview_window(WINDOW_LABEL).is_some_and(|w| w.is_visible().unwrap_or(false)) {
+                if let Some(w) = app.get_webview_window(WINDOW_LABEL) {
+                    let _ = w.hide();
+                }
             }
-            std::thread::sleep(Duration::from_millis(POLL_MS));
+            if !stats.logged_in && !login_prompted {
+                login_prompted = true;
+                show_login(&app);
+            }
+            if last.as_ref() != Some(&stats) {
+                last = Some(stats.clone());
+                app.state::<Shared>().0.lock().unwrap().usage = stats.clone();
+                let _ = app.emit("usage-stats", stats.clone());
+            }
+            std::thread::sleep(Duration::from_millis(if stats.logged_in {
+                POLL_MS
+            } else {
+                LOGIN_POLL_MS
+            }));
         }
     });
 }
 
-fn scan(files: &mut HashMap<PathBuf, FileStats>, tz: i64) -> UsageStats {
-    let Some(root) = projects_root() else { return UsageStats::default() };
-    let now_secs = now_epoch_secs();
-    let cutoff = now_secs.saturating_sub(WINDOW_SECS as i64);
-    let mut keep: HashSet<PathBuf> = HashSet::new();
-    let Ok(dirs) = fs::read_dir(root) else { return UsageStats::default() };
-    for dir in dirs.flatten() {
-        let Ok(entries) = fs::read_dir(dir.path()) else { continue };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                continue;
-            }
-            let Ok(meta) = entry.metadata() else { continue };
-            let Ok(mtime) = meta.modified() else { continue };
-            let recent = mtime
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs() as i64 >= cutoff)
-                .unwrap_or(false);
-            if !recent {
-                continue;
-            }
-            keep.insert(path.clone());
-            let st = files.entry(path.clone()).or_insert_with(FileStats::new);
-            let len = meta.len();
-            if len < st.offset {
-                *st = FileStats::new(); // 文件被截断重写（会话重建）：重算
-            }
-            if len > st.offset {
-                if let Some((lines, next)) = read_new_lines(&path, st.offset) {
-                    st.offset = next;
-                    for line in lines {
-                        add_line(st, &line, tz);
-                    }
-                }
-            }
+fn fetch(app: &AppHandle) -> Result<UsageStats, String> {
+    let win = app.get_webview_window(WINDOW_LABEL).ok_or("no webview")?;
+    let url = Url::parse(&format!("{API}/")).map_err(|e| e.to_string())?;
+    let cookies = win.cookies_for_url(url).map_err(|e| e.to_string())?;
+    if cookies.is_empty() {
+        return Err("no cookie".into());
+    }
+    let cookie = cookies
+        .iter()
+        .map(|c| format!("{}={}", c.name(), c.value()))
+        .collect::<Vec<_>>()
+        .join("; ");
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let tz = tz_offset();
+    let now_day = (now_epoch_secs() + tz).div_euclid(86400);
+    let start_day = now_day - 29;
+    let start_ms = (start_day * 86400 - tz) * 1000;
+    let end_ms = ((now_day + 1) * 86400 - tz) * 1000 - 1;
+    // 近 30 天每日趋势：周/月聚合（与官网用量页同源；当日条目有聚合延迟）
+    let trend: Value = get_json(
+        &client,
+        &cookie,
+        &format!(
+            "{API}/api/v1/me/cost-center/credits/daily-trend?startTime={start_ms}&endTime={end_ms}&groupBy=all"
+        ),
+    )?;
+    let today_str = date_string(now_day);
+    let week_start = date_string(now_day - 6);
+    let mut week = 0.0f64;
+    for item in trend.get("trend").and_then(|t| t.as_array()).into_iter().flatten() {
+        let date = item.get("date").and_then(|d| d.as_str()).unwrap_or("");
+        let credits = item.get("credits").and_then(|c| c.as_f64()).unwrap_or(0.0);
+        if date >= week_start.as_str() && date <= today_str.as_str() {
+            week += credits;
         }
     }
-    files.retain(|p, _| keep.contains(p));
+    let month = trend.get("total").and_then(|t| t.as_f64()).unwrap_or(0.0);
 
-    let today = (now_secs + tz).div_euclid(86400);
-    let mut stats = UsageStats::default();
-    for st in files.values() {
-        for (day, credits) in &st.dates {
-            let age = today - day;
-            if age < 0 {
-                continue; // 未来时间戳（时钟偏差）不计入窗口
-            }
-            if age < 30 {
-                stats.month += credits;
-            }
-            if age < 7 {
-                stats.week += credits;
-            }
-            if age == 0 {
-                stats.today += credits;
-            }
-        }
-        stats.turns += st.ids.len() as u64;
-    }
-    stats
-}
-
-fn add_line(st: &mut FileStats, line: &str, tz: i64) {
-    // 快速跳过不含计费字段的行（user 行、旧格式行等）
-    if !line.contains("\"credits\"") {
-        return;
-    }
-    let Ok(v) = serde_json::from_str::<Value>(line) else { return };
-    if v.get("type").and_then(|t| t.as_str()) != Some("assistant") {
-        return;
-    }
-    let Some(msg) = v.get("message") else { return };
-    if let Some(id) = msg.get("id").and_then(|i| i.as_str()) {
-        st.ids.insert(id.to_string());
-    }
-    let credits = msg
-        .get("usage")
-        .and_then(|u| u.get("credits"))
+    // 今日：明细接口实时（趋势接口对当日有聚合延迟）
+    let today_ms = (now_day * 86400 - tz) * 1000;
+    let detail: Value = get_json(
+        &client,
+        &cookie,
+        &format!(
+            "{API}/api/v1/me/usages/big_model_credits/histories?page=1&page_size=1000&start_time={today_ms}&end_time={end_ms}&order_by=begin_at&order=-1"
+        ),
+    )?;
+    let today = detail
+        .get("summary")
+        .and_then(|s| s.get("credits"))
         .and_then(|c| c.as_f64())
         .unwrap_or(0.0);
-    if credits <= 0.0 {
-        return;
+
+    Ok(UsageStats {
+        today,
+        week,
+        month,
+        logged_in: true,
+    })
+}
+
+fn get_json(
+    client: &reqwest::blocking::Client,
+    cookie: &str,
+    url: &str,
+) -> Result<Value, String> {
+    let resp = client
+        .get(url)
+        .header("cookie", cookie)
+        .send()
+        .map_err(|e| e.to_string())?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED
+        || resp.status() == reqwest::StatusCode::FORBIDDEN
+    {
+        return Err("not logged in".into());
     }
-    let Some(day) = v
-        .get("timestamp")
-        .and_then(|t| t.as_str())
-        .and_then(|t| local_day(t, tz))
-    else {
-        return;
-    };
-    *st.dates.entry(day).or_insert(0.0) += credits;
-}
-
-/// ISO8601 UTC（"2026-12-12T10:18:48.165Z"）→ 本地日（epoch 天数）
-fn local_day(ts: &str, tz: i64) -> Option<i64> {
-    let y: i64 = ts.get(0..4)?.parse().ok()?;
-    let m: i64 = ts.get(5..7)?.parse().ok()?;
-    let d: i64 = ts.get(8..10)?.parse().ok()?;
-    let h: i64 = ts.get(11..13)?.parse().ok()?;
-    let mi: i64 = ts.get(14..16)?.parse().ok()?;
-    let s: i64 = ts.get(17..19)?.parse().ok()?;
-    let secs = days_from_civil(y, m, d) * 86400 + h * 3600 + mi * 60 + s;
-    Some((secs + tz).div_euclid(86400))
-}
-
-/// 公历日期 → epoch 天数（Howard Hinnant 算法）
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
+    resp.error_for_status()
+        .map_err(|e| e.to_string())?
+        .text()
+        .map_err(|e| e.to_string())
+        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
 }
 
 fn now_epoch_secs() -> i64 {
@@ -188,7 +195,7 @@ fn now_epoch_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// 本地时区偏移（秒）；统计按本地日聚合
+/// 本地时区偏移（秒），用量按本地日聚合
 fn tz_offset() -> i64 {
     #[cfg(unix)]
     unsafe {
@@ -205,23 +212,17 @@ fn tz_offset() -> i64 {
     }
 }
 
-fn projects_root() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    Some(PathBuf::from(home).join(".qoder/projects"))
-}
-
-/// 读取 [offset, 最后一个换行符] 之间的完整行；末尾半行留给下次轮询
-fn read_new_lines(path: &Path, offset: u64) -> Option<(Vec<String>, u64)> {
-    let mut f = fs::File::open(path).ok()?;
-    if f.seek(SeekFrom::Start(offset)).ok()? != offset {
-        let _ = f.seek(SeekFrom::Start(0));
-    }
-    let mut buf = String::new();
-    f.read_to_string(&mut buf).ok()?;
-    let consumed = buf.rfind('\n').map(|i| i + 1).unwrap_or(0);
-    if consumed == 0 {
-        return None;
-    }
-    let lines: Vec<String> = buf[..consumed].lines().map(str::to_string).collect();
-    Some((lines, offset + consumed as u64))
+/// epoch 天数 → 本地日期字符串 "YYYY-MM-DD"（civil_from_days 算法）
+fn date_string(day: i64) -> String {
+    let z = day + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
 }

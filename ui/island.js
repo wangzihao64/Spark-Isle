@@ -17,6 +17,9 @@
 
   var els = {
     workingLabel: views.working.querySelector('.working-label'),
+    idleStats: views.idle.querySelector('.idle-stats'),
+    idleLabel: views.idle.querySelector('.idle-label'),
+    idleTokens: views.idle.querySelector('.idle-tokens'),
     askInput: views.ask.querySelector('.ask-input'),
     askSend: views.ask.querySelector('.ask-send'),
     replyText: views.reply.querySelector('.card-body'),
@@ -71,10 +74,9 @@
     measure();
   }
 
-  var measureRaf = 0;
+  // 同步测量：窗口隐藏时 rAF 会被 WebKit 挂起，延迟测量会让下次弹出沿用旧尺寸
   function scheduleMeasure() {
-    if (measureRaf) return;
-    measureRaf = requestAnimationFrame(function () { measureRaf = 0; measure(); });
+    measure();
   }
   function measure() {
     if (window.innerWidth === 0) return; // 零视口保护：最小化/隐藏时跳过
@@ -350,6 +352,44 @@
     els.workingLabel.textContent = text ? String(text) : '正在回答…';
     setState('working');
   }
+  /* ---- 空闲统计（真实 credits 用量，日/周/月自动轮播） ---- */
+  var STAT_FIELDS = [['今日', 'today'], ['7天', 'week'], ['30天', 'month']];
+  var statsData = null;
+  var statsIdx = 0;
+  var statsTimer = 0;
+  function fmtCredits(n) {
+    n = Number(n) || 0;
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
+    if (n >= 100) return String(Math.round(n));
+    return (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, '');
+  }
+  function renderStat() {
+    var f = STAT_FIELDS[statsIdx];
+    if (statsData && statsData.loggedIn === false) {
+      els.idleLabel.textContent = 'Qoder';
+      els.idleTokens.textContent = '未登录';
+      return;
+    }
+    els.idleLabel.textContent = f[0];
+    els.idleTokens.textContent = fmtCredits(statsData ? statsData[f[1]] : 0);
+  }
+  function setIdleStats(s) {
+    statsData = s || {};
+    renderStat();
+    els.idleStats.hidden = false;
+    scheduleMeasure();
+    if (!statsTimer) {
+      statsTimer = setInterval(function () {
+        statsIdx = (statsIdx + 1) % STAT_FIELDS.length;
+        els.idleStats.classList.add('is-swap');
+        setTimeout(function () {
+          renderStat();
+          els.idleStats.classList.remove('is-swap');
+          scheduleMeasure();
+        }, 180);
+      }, 5000);
+    }
+  }
   function setIdle() {
     queue = [];
     permQueue = [];
@@ -392,6 +432,7 @@
   window.Island = {
     setIdle: setIdle,
     setWorking: setWorking,
+    setIdleStats: setIdleStats,
     notify: notify,
     requestPermission: requestPermission,
     showStream: showStream,

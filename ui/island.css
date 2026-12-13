@@ -13,6 +13,11 @@
   --danger-text: #ff6961;
   --code-bg: #161618;
   --code-text: rgba(255, 255, 255, 0.92);
+  --cat-outline: #2b2b31;
+  --cat-body: #f4f1ea;
+  --cat-shade: #ddd8cb;
+  --cat-pink: #f5a3b7;
+  --cat-eye: #6e6e76;
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI Variable Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
   --morph: 460ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -49,7 +54,8 @@
 }
 .island.is-booting { transition: none; }
 .island.is-paused .dots i,
-.island.is-paused .view--idle .agent-badge { animation-play-state: paused; }
+.island.is-paused .view--idle .sleeping-cat .cat-art,
+.island.is-paused .view--idle .zzz i { animation-play-state: paused; }
 
 /* ---- 入场：窗口显示时从顶部（刘海位）缓缓放大淡入 ---- */
 /* 曲线前段快（快速浮现）、中段舒展、尾段带轻微回弹，整体 850ms */
@@ -105,16 +111,60 @@
 .agent-badge svg { width: 12px; height: 12px; }
 .agent-badge--sm { width: 16px; height: 16px; border-radius: 5px; }
 .agent-badge--sm svg { width: 10px; height: 10px; }
-.island[data-state="idle"] .view--idle .agent-badge {
-  animation: badge-breathe 3.2s ease-in-out infinite;
-  box-shadow: 0 0 10px rgba(10, 132, 255, 0.4), 0 0 22px rgba(10, 132, 255, 0.16);
-}
-@keyframes badge-breathe {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.74; transform: scale(0.94); }
-}
 .island[data-state="working"] .view--working .agent-badge {
   box-shadow: 0 0 12px rgba(10, 132, 255, 0.5);
+}
+
+/* ---- 空闲：睡觉的像素小猫 ---- */
+.sleeping-cat {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  line-height: 0;
+}
+.cat-art {
+  display: block;
+  shape-rendering: crispEdges;
+  /* 呼吸：以底部为轴轻轻起伏 */
+  transform-origin: 50% 100%;
+  animation: cat-breathe 3.6s ease-in-out infinite;
+}
+@keyframes cat-breathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.965); }
+}
+/* 闭眼睡觉；悬停岛时睁眼醒来 */
+.cat-eyes--open { display: none; }
+.island[data-state="idle"]:hover .cat-eyes--closed { display: none; }
+.island[data-state="idle"]:hover .cat-eyes--open { display: block; }
+/* Zzz：从耳边飘出 */
+.zzz {
+  position: absolute;
+  top: 2px;
+  right: -2px;
+  pointer-events: none;
+}
+.zzz i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font: 700 11px/1 ui-monospace, "SF Mono", monospace;
+  font-style: normal;
+  color: #9ecbff;
+  text-shadow: 0 0 6px rgba(158, 203, 255, 0.55);
+  opacity: 0;
+}
+.zzz i:nth-child(1) { animation: zzz-float 3.6s linear infinite; }
+.zzz i:nth-child(2) {
+  font-size: 9px;
+  animation: zzz-float 3.6s linear 1.2s infinite;
+}
+@keyframes zzz-float {
+  0%   { opacity: 0; transform: translate(0, 8px) scale(0.6); }
+  15%  { opacity: 0.9; }
+  70%  { opacity: 0.45; }
+  100% { opacity: 0; transform: translate(5px, -4px) scale(1.05); }
 }
 
 /* ---- 空闲 / 思考条 ---- */
@@ -126,7 +176,6 @@
   align-items: center;
   gap: 10px;
 }
-.idle-label,
 .working-label {
   font-size: 13px;
   font-weight: 500;
@@ -134,6 +183,36 @@
   white-space: nowrap;
 }
 .view--working .working-label { color: var(--text-1); }
+
+/* ---- 空闲：真实用量（Qoder credits，日/周/月轮播） ---- */
+/* 两行紧凑布局：标签上行、数值下行，整体右对齐，宽度约 80px */
+.idle-stats {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  transition: opacity 180ms ease;
+}
+.idle-stats.is-swap { opacity: 0; }
+.idle-label {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--text-3);
+}
+.idle-value {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--text-3);
+}
+.idle-tokens {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: 0.02em;
+}
 
 .dots { display: inline-flex; gap: 4px; }
 .dots i {
@@ -387,10 +466,11 @@
 }
 .is-notch .view--idle,
 .is-notch .view--working {
-  width: calc(var(--notch-w, 0px) + 168px);
-  /* 内容整体下沉到刘海以下：刘海行只留岛体黑底与刘海融合 */
-  height: calc(40px + var(--notch-h, 0px));
-  padding-top: var(--notch-h, 0px);
+  /* 宽度保证两侧内容完全避开物理刘海水平范围（刘海居中，两侧各需 ≥ 刘海半宽 + 内容） */
+  width: calc(var(--notch-w, 0px) + 230px);
+  /* 内容整体下沉到刘海以下并留 2px 余量，避开刘海圆角过渡 */
+  height: calc(42px + var(--notch-h, 0px));
+  padding-top: calc(var(--notch-h, 0px) + 2px);
   justify-content: space-between;
 }
 /* 回复/权限/展开卡：卡片内容（标题、正文）一律从刘海下缘开始 */
@@ -410,5 +490,6 @@
   .ask-send { transition: none; }
   .dots i,
   .island.is-entering,
-  .island[data-state="idle"] .view--idle .agent-badge { animation: none; }
+  .view--idle .cat-art,
+  .view--idle .zzz i { animation: none; }
 }

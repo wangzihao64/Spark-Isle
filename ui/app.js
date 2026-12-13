@@ -14,17 +14,20 @@
   /* ---- 窗口尺寸同步（含阴影边距） ---- */
   var PAD_X = 34;
   var PAD_Y = 60;
-  var resizeRaf = 0;
   function reportSize() {
-    var r = island.getBoundingClientRect();
-    invoke('resize_window', {
-      width: Math.ceil(r.width + PAD_X * 2),
-      height: Math.ceil(r.height + PAD_Y),
+    // 用布局尺寸而非 getBoundingClientRect：后者含入场动画/缩放变换，
+    // 会把逐帧变化的视觉尺寸写回窗口，导致窗口跟着动画抖动
+    var scale = Island.getScale();
+    var width = island.offsetWidth * scale + PAD_X * 2;
+    var height = island.offsetHeight * scale + PAD_Y;
+    return invoke('resize_window', {
+      width: Math.ceil(width),
+      height: Math.ceil(height),
     }).catch(function () {});
   }
   function scheduleResize() {
-    if (resizeRaf) return;
-    resizeRaf = requestAnimationFrame(function () { resizeRaf = 0; reportSize(); });
+    // 同步上报：隐藏窗口的 rAF 不触发，延迟上报会拖到首次弹出后才生效
+    reportSize();
   }
   new ResizeObserver(scheduleResize).observe(island);
 
@@ -92,6 +95,11 @@
     if (text) Island.notify({ text: String(text), meta: '刚刚' });
   });
 
+  /* ---- 空闲视图用量统计（Rust 侧每 2s 变化时推送） ---- */
+  T.event.listen('usage-stats', function (ev) {
+    Island.setIdleStats(ev.payload);
+  });
+
   /* ---- 入场动画：窗口显示时从顶部缓缓弹出 ---- */
   T.event.listen('island-shown', function () {
     island.classList.remove('is-entering');
@@ -127,8 +135,13 @@
       setPerf(info.perf);
       if (info.scale) Island.setScale(info.scale);
       applyNotch(info.notch);
-      reportSize();
       reportState();
+      // 首帧上屏前把用量统计带进布局，避免就绪后再撑宽窗口
+      await invoke('get_usage')
+        .then(function (u) { Island.setIdleStats(u); })
+        .catch(function () {});
+      await reportSize();
+      await invoke('frontend_ready').catch(function () {});
       if (!info.agentAvailable) {
         Island.notify({ text: '未检测到 Qoder CLI，请确认已安装 Qoder。', meta: '系统', duration: 6000 });
       }

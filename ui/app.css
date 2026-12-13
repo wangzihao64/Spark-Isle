@@ -19,7 +19,8 @@ html.is-perf .island {
 html.is-perf .island .agent-badge {
   box-shadow: none;
 }
-html.is-perf .island[data-state="idle"] .view--idle .agent-badge {
+html.is-perf .island .view--idle .cat-art,
+html.is-perf .island .view--idle .zzz i {
   animation: none;
   opacity: 1;
 }
