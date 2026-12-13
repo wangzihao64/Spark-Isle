@@ -55,8 +55,9 @@ pub fn report_state(app: AppHandle, state: String) {
 
 /// 前端按内容测量窗口（含阴影边距），并重新居中
 #[tauri::command]
-pub fn resize_window(app: AppHandle, window: WebviewWindow, width: f64, height: f64) {
+pub fn resize_window(app: AppHandle, window: WebviewWindow, width: f64, height: f64, island_width: f64) {
     let _ = window.set_size(tauri::LogicalSize::new(width.max(60.0), height.max(40.0)));
+    app.state::<Shared>().0.lock().unwrap().island_w = island_width.max(0.0);
     let _ = window::place(&app, &window);
 }
 

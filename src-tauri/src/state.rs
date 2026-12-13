@@ -39,6 +39,8 @@ pub struct Runtime {
     pub ui_state: String,
     /// 已发送给前端的刘海信息（相同则不再重复发事件，避免与 resize 形成反馈环）
     pub last_notch: Option<crate::window::NotchInfo>,
+    /// 岛可见宽度（逻辑 px，前端上报）：悬停热区据此收窄到岛的水平范围
+    pub island_w: f64,
     /// 内容保持显示直到光标碰触岛（agent 通知置位）
     pub hold_show: bool,
     /// 手动隐藏后抑制悬停弹出，直到光标离开热区
@@ -70,6 +72,7 @@ impl Shared {
             ready: false,
             ui_state: "idle".into(),
             last_notch: None,
+            island_w: 0.0,
             hold_show: false,
             suppress_hover: false,
             grace_until: None,

@@ -37,9 +37,12 @@ impl Screen {
             && py >= self.y as f64
             && py <= (self.y + self.h) as f64
     }
-    /// 悬停热区：屏幕顶部起、避让线下再加 72pt
-    pub fn in_hot_zone(&self, px: f64, py: f64) -> bool {
+    /// 悬停热区：屏幕顶部起、避让线下再加 72pt，水平收窄到岛宽（屏幕居中）
+    pub fn in_hot_zone(&self, px: f64, py: f64, island_w: f64) -> bool {
+        let cx = self.x as f64 + self.w as f64 / 2.0;
+        let half = island_w * self.scale / 2.0;
         py >= self.y as f64 && py <= self.y as f64 + self.top_offset + 72.0 * self.scale
+            && (px - cx).abs() <= half
             && self.contains(px, py)
     }
 }

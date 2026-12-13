@@ -18,11 +18,13 @@
     // 用布局尺寸而非 getBoundingClientRect：后者含入场动画/缩放变换，
     // 会把逐帧变化的视觉尺寸写回窗口，导致窗口跟着动画抖动
     var scale = Island.getScale();
-    var width = island.offsetWidth * scale + PAD_X * 2;
+    var islandWidth = island.offsetWidth * scale;
+    var width = islandWidth + PAD_X * 2;
     var height = island.offsetHeight * scale + PAD_Y;
     return invoke('resize_window', {
       width: Math.ceil(width),
       height: Math.ceil(height),
+      islandWidth: Math.round(islandWidth),
     }).catch(function () {});
   }
   function scheduleResize() {

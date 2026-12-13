@@ -341,7 +341,7 @@ Constraints: no text, no logos, no people, no buildings, no watermark, no UI ele
 - 窗口：透明、无边框、置顶、跳过任务栏、不可缩放、`acceptFirstMouse`、初始不可见；`macOSPrivateApi: true`。
 - 前端按内容测量尺寸（含阴影边距 34/60px），`resize_window` 命令改窗口大小并**重新居中**——岛永远贴当前光标所在屏顶部居中，避开菜单栏/刘海（`NSScreen`：menubar 高度与 `safeAreaInsets.top` 取大）。
 - 屏幕缓存 2s 刷新；NSScreen 查询派发到主线程执行（objc2 0.6 + MainThreadMarker）。
-- **刘海停靠**：刘海屏上窗口层级抬到 `NSStatusWindowLevel`（菜单栏之上），垂直嵌入菜单栏行、水平对屏居中（内置屏刘海居中 ⇒ 岛对刘海居中）；内容经 `screen-notch` 事件拿到 `--notch-w/--notch-h` CSS 变量，**全部内容下沉到刘海下缘以下**——刘海那一行只留纯黑岛体与物理刘海无缝融合（空闲/思考条、卡片标题与正文、输入行一律如此），任何文字不会被刘海遮挡；无刘海屏维持原避让逻辑。刘海模式下岛体改**纯黑不透明**（去模糊与内描边，仅留外投影），与物理刘海同色无缝衔接。
+- **刘海停靠**：刘海屏上窗口层级抬到 `NSStatusWindowLevel`（菜单栏之上），垂直嵌入菜单栏行、水平对屏居中（内置屏刘海居中 ⇒ 岛对刘海居中）；内容经 `screen-notch` 事件拿到 `--notch-w/--notch-h` CSS 变量，**全部内容下沉到刘海下缘以下**——刘海那一行只留纯黑岛体与物理刘海无缝融合（空闲/思考条、卡片标题与正文、输入行一律如此），任何文字不会被刘海遮挡；无刘海屏维持原避让逻辑。刘海模式下岛体改**纯黑不透明**（去模糊、内描边与外投影，避免阴影在浅色背景上衬出灰边），与物理刘海同色无缝衔接。
 - **Space 归属**：窗口设 `CanJoinAllSpaces | FullScreenAuxiliary` 集合行为，切到副屏任意 Space（含全屏）岛都可见——否则 show 后窗口会挂在主屏 Space 上，副屏其他 Space 看不到。
 - 坐标约定：tao 显示器位置是 CG 空间（主屏**左上**原点、y 向下、物理像素），`NSScreen` 是主屏**左下**原点、y 向上、pt——换算时除以缩放再翻 y（`ns_y = 主屏高 - y/scale - h/scale`）；菜单栏高度取 frame 与 visibleFrame 的**顶边差**（底边差是 Dock 侧，方向反）。
 
@@ -349,7 +349,7 @@ Constraints: no text, no logos, no people, no buildings, no watermark, no UI ele
 
 macOS 在静止光标下重现隐藏窗口不补发 mouseenter，所以由 Rust 120ms 轮询原生光标坐标：
 
-- **热区**（屏幕顶部避让线 + 72pt 内）→ 弹出；**离开热区且无内容** → 收起。
+- **热区**（屏幕顶部起、避让线下再加 72pt，且水平收窄到岛可见宽度、屏幕居中；岛宽由前端随 `resize_window` 上报）→ 弹出；**离开热区且无内容** → 收起。
 - `hold_show`：前端上报 working/reply/permission 内容态时置位，内容保持显示直到光标碰触岛。
 - `suppress_hover`：托盘手动隐藏后抑制弹出，光标离开热区自动解除。
 - `grace_until`：托盘手动显示后 1500ms 宽限，期间离开不立即收起。

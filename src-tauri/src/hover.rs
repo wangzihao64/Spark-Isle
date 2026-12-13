@@ -23,7 +23,7 @@ pub fn spawn(app: AppHandle) {
             let Ok(pos) = app.cursor_position() else { continue };
             let Some(window) = app.get_webview_window("main") else { continue };
             let state = app.state::<Shared>();
-            let (visible, ui_state, hold, suppress, hover_on, idle_show, in_grace, ready) = {
+            let (visible, ui_state, hold, suppress, hover_on, idle_show, in_grace, ready, island_w) = {
                 let rt = state.0.lock().unwrap();
                 (
                     rt.visible,
@@ -34,9 +34,10 @@ pub fn spawn(app: AppHandle) {
                     rt.settings.idle_show,
                     rt.grace_until.map(|t| Instant::now() < t).unwrap_or(false),
                     rt.ready,
+                    rt.island_w,
                 )
             };
-            let in_hot = hover_on && screens_cache.iter().any(|s| s.in_hot_zone(pos.x, pos.y));
+            let in_hot = hover_on && screens_cache.iter().any(|s| s.in_hot_zone(pos.x, pos.y, island_w));
 
             // 光标离开所有热区 → 解除手动隐藏的抑制
             if !in_hot && suppress {
