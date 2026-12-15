@@ -184,26 +184,23 @@
 }
 .view--working .working-label { color: var(--text-1); }
 
-/* ---- 空闲：真实用量（Qoder credits，日/周/月轮播） ---- */
-/* 两行紧凑布局：标签上行、数值下行，整体右对齐，宽度约 80px */
+/* ---- 空闲：真实用量（Qoder credits，日/周/月/剩余 四项并排常显） ---- */
 .idle-stats {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 14px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.idle-stats .stat {
   display: inline-flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 1px;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  transition: opacity 180ms ease;
 }
-.idle-stats.is-swap { opacity: 0; }
 .idle-label {
   font-size: 10px;
-  line-height: 1.2;
-  color: var(--text-3);
-}
-.idle-value {
-  font-size: 11px;
   line-height: 1.2;
   color: var(--text-3);
 }
@@ -212,6 +209,10 @@
   font-weight: 600;
   color: var(--text-2);
   letter-spacing: 0.02em;
+}
+.idle-offline {
+  font-size: 13px;
+  color: var(--text-3);
 }
 
 .dots { display: inline-flex; gap: 4px; }

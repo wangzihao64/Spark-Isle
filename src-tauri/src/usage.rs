@@ -21,6 +21,8 @@ pub struct UsageStats {
     pub today: f64,
     pub week: f64,
     pub month: f64,
+    /// 本月剩余 credits（组织共享额度或套餐额度；不可得时为 None）
+    pub remaining: Option<f64>,
     pub logged_in: bool,
 }
 
@@ -158,12 +160,37 @@ fn fetch(app: &AppHandle) -> Result<UsageStats, String> {
         .and_then(|c| c.as_f64())
         .unwrap_or(0.0);
 
+    // 本月剩余：组织成员取共享额度（shared_quota），个人套餐取 total_quota。
+    // 组织接口对个人账号会 4xx，失败时回退 v2 套餐额度；两者都无有效上限则为 None。
+    let remaining = get_json(
+        &client,
+        &cookie,
+        &format!("{API}/api/v1/me/organization-shared-usages/big_model_credits"),
+    )
+    .ok()
+    .and_then(|v| summary_remaining(&v, "shared_quota"))
+    .or_else(|| {
+        get_json(&client, &cookie, &format!("{API}/api/v2/me/usages/big_model_credits"))
+            .ok()
+            .and_then(|v| summary_remaining(&v, "total_quota"))
+    });
+
     Ok(UsageStats {
         today,
         week,
         month,
+        remaining,
         logged_in: true,
     })
+}
+
+/// 从 {"<section>": {"quota_summary": {limit_value, remaining_value}}} 取剩余额度；
+/// limit_value 为 0（无额度）或 -1（不限）时不展示
+fn summary_remaining(v: &Value, section: &str) -> Option<f64> {
+    let q = v.get(section)?.get("quota_summary")?;
+    let limit = q.get("limit_value").and_then(Value::as_f64).unwrap_or(0.0);
+    let remaining = q.get("remaining_value").and_then(Value::as_f64)?;
+    (limit > 0.0).then(|| remaining.max(0.0))
 }
 
 fn get_json(
